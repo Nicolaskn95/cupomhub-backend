@@ -98,5 +98,11 @@
     "moduleNameMapper": {
       "^sharp$": "<rootDir>/__mocks__/sharp.ts"
     }
+  },
+  "overrides": {
+    "glob": "^15.0.10",
+    "test-exclude": {
+      "minimatch": "^11.0.22"
+    }
   }
 }
