@@ -204,7 +204,23 @@ export class NotaFiscalService {
       'sat.sef.sc.gov.br',
       'nfce.sefaz',
     ]
-    return dominiosValidos.some((d) => url.includes(d))
+
+    // Valida o host (não a URL inteira): o domínio poderia aparecer no path ou
+    // na query de um site qualquer.
+    try {
+      const { protocol, hostname } = new URL(url)
+      return (
+        (protocol === 'http:' || protocol === 'https:') &&
+        this.isHostGovBr(hostname) &&
+        dominiosValidos.some((d) => hostname.includes(d))
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private isHostGovBr(hostname: string): boolean {
+    return hostname.toLowerCase().endsWith('.gov.br')
   }
 
   private async buscarPagina(url: string): Promise<string> {
@@ -237,6 +253,12 @@ export class NotaFiscalService {
         httpsAgent,
         timeout: 25000,
         maxRedirects: 5,
+        maxContentLength: 5 * 1024 * 1024,
+        beforeRedirect: (options) => {
+          if (!this.isHostGovBr(String(options.hostname))) {
+            throw new Error('redirecionamento para domínio não permitido')
+          }
+        },
       })
 
       return response.data as string

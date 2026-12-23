@@ -1,3 +1,5 @@
+import { createServer, Server } from 'http'
+import { AddressInfo } from 'net'
 import { Test, TestingModule } from '@nestjs/testing'
 import { getModelToken } from '@nestjs/mongoose'
 import { getQueueToken } from '@nestjs/bullmq'
@@ -101,6 +103,71 @@ describe('NotaFiscalService', () => {
       await expect(
         service.processarUrl('https://site-invalido.com/teste', validUserId),
       ).rejects.toThrow(BadRequestException)
+    })
+  })
+
+  describe('isUrlNotaFiscalValida', () => {
+    it.each([
+      'https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=1',
+      'http://nfce.fazenda.sp.gov.br/qrcode?p=1',
+      'https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx?p=1',
+      'https://sat.sef.sc.gov.br/nfce/consulta?p=1',
+      'http://nfce.sefaz.pe.gov.br/nfce/consulta?p=1',
+    ])('aceita %s', (url) => {
+      expect((service as any).isUrlNotaFiscalValida(url)).toBe(true)
+    })
+
+    it.each([
+      'http://malicioso.com/?x=sefaz.rs.gov.br',
+      'http://malicioso.com/nfce.sefaz',
+      'http://sefaz.rs.gov.br@malicioso.com/',
+      'http://sefaz.rs.gov.br.malicioso.com/',
+      'http://169.254.169.254/?nfce.sefaz',
+      'http://nfce.sefaz.malicioso.com/',
+      'ftp://sefaz.rs.gov.br/',
+      'nfce.sefaz',
+    ])('rejeita %s', (url) => {
+      expect((service as any).isUrlNotaFiscalValida(url)).toBe(false)
+    })
+  })
+
+  describe('buscarPagina', () => {
+    let server: Server
+    let destinoAcessado: boolean
+    let base: string
+
+    beforeEach(async () => {
+      destinoAcessado = false
+      server = createServer((req, res) => {
+        if (req.url === '/redirect') {
+          res.writeHead(302, { Location: '/interno' }).end()
+        } else if (req.url === '/grande') {
+          res.end('a'.repeat(6 * 1024 * 1024))
+        } else {
+          destinoAcessado = true
+          res.end('segredo')
+        }
+      })
+      await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    })
+
+    afterEach(() => {
+      server.closeAllConnections()
+      server.close()
+    })
+
+    it('bloqueia redirecionamento para fora de .gov.br', async () => {
+      await expect(
+        (service as any).buscarPagina(`${base}/redirect`),
+      ).rejects.toThrow('redirecionamento para domínio não permitido')
+      expect(destinoAcessado).toBe(false)
+    })
+
+    it('rejeita resposta acima do limite de tamanho', async () => {
+      await expect(
+        (service as any).buscarPagina(`${base}/grande`),
+      ).rejects.toThrow('maxContentLength')
     })
   })
 
