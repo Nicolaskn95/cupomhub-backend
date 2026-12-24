@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
@@ -166,10 +167,13 @@ export class AuthService {
     return { ok: true }
   }
 
-  private googleOAuthClient = new OAuth2Client(
-    process.env.GOOGLE_CLIENT_ID ||
-      '743020408271-ge3g4tooe22eb2m83vsek8iuvfedjhrj.apps.googleusercontent.com',
-  )
+  private readonly logger = new Logger(AuthService.name)
+
+  private readonly googleClientId =
+    process.env.GOOGLE_CLIENT_ID?.trim() ||
+    '743020408271-ge3g4tooe22eb2m83vsek8iuvfedjhrj.apps.googleusercontent.com'
+
+  private googleOAuthClient = new OAuth2Client(this.googleClientId)
 
   private async verifyGoogleToken(token: string): Promise<{
     sub: string
@@ -179,6 +183,16 @@ export class AuthService {
   }> {
     if (token.startsWith('ya29.')) {
       try {
+        // O userinfo aceita tokens de qualquer aplicativo. Sem conferir o `aud`,
+        // o token que a pessoa deu a outro site serviria para entrar na conta dela.
+        const { aud, sub } = await this.googleOAuthClient.getTokenInfo(token)
+        if (aud !== this.googleClientId) {
+          this.logger.warn(
+            `Token do Google recusado: emitido para ${aud}, esperado ${this.googleClientId}`,
+          )
+          throw new UnauthorizedException('Token do Google inválido')
+        }
+
         const res = await fetch(
           'https://www.googleapis.com/oauth2/v3/userinfo',
           {
@@ -192,6 +206,10 @@ export class AuthService {
         if (!userInfo || !userInfo.sub || !userInfo.email) {
           throw new UnauthorizedException('Informações do Google incompletas')
         }
+        if (sub && sub !== userInfo.sub) {
+          throw new UnauthorizedException('Token do Google inválido')
+        }
+        this.exigirEmailVerificado(userInfo.email_verified)
         return {
           sub: userInfo.sub,
           email: userInfo.email,
@@ -207,15 +225,13 @@ export class AuthService {
     try {
       const ticket = await this.googleOAuthClient.verifyIdToken({
         idToken: token,
-        audience: [
-          process.env.GOOGLE_CLIENT_ID ||
-            '743020408271-ge3g4tooe22eb2m83vsek8iuvfedjhrj.apps.googleusercontent.com',
-        ],
+        audience: this.googleClientId,
       })
       const payload = ticket.getPayload()
       if (!payload || !payload.sub || !payload.email) {
         throw new UnauthorizedException('Informações do Google incompletas')
       }
+      this.exigirEmailVerificado(payload.email_verified)
       return {
         sub: payload.sub,
         email: payload.email,
@@ -225,6 +241,14 @@ export class AuthService {
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err
       throw new UnauthorizedException('Token do Google inválido')
+    }
+  }
+
+  /** O login associa contas pelo e-mail, então ele precisa ser mesmo da pessoa. */
+  private exigirEmailVerificado(verificado: unknown) {
+    // Alguns endpoints do Google devolvem o valor como texto.
+    if (verificado !== true && verificado !== 'true') {
+      throw new UnauthorizedException('E-mail do Google não verificado')
     }
   }
 
