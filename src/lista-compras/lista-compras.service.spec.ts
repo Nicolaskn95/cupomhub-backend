@@ -128,7 +128,7 @@ describe('ListaComprasService', () => {
       expect(result.itens[0]).toMatchObject({
         categoriaCodigo: 'LIMPEZA',
         categoriaEmoji: '🧼',
-        categoriaOrdem: 9,
+        categoriaOrdem: 23,
       })
       expect(result.itens[1]).toMatchObject({
         categoriaCodigo: 'HORTIFRUTI_FRUTAS',

@@ -45,6 +45,10 @@ describe('DuracaoMediaService', () => {
     }
     mockCategoriaModel = {
       findById: jest.fn(),
+      find: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([]),
+      }),
     }
     mockQwenAiService = {
       analisarConsumo: jest.fn(),
@@ -111,6 +115,34 @@ describe('DuracaoMediaService', () => {
 
       expect(result.notasFiscais).toEqual([])
       expect(result.categoria.nome).toBe('Alimentação')
+    })
+
+    it('deve incluir as subcategorias ao filtrar por uma categoria-pai', async () => {
+      const subcategoriaId = new Types.ObjectId()
+      mockCategoriaModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: validCatId,
+          codigo: 'MERCEARIA_SECA',
+          nome: 'Mercearia Seca',
+        }),
+      })
+      mockCategoriaModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([{ _id: subcategoriaId }]),
+      })
+
+      await service.filtrar(validUserId, {
+        categoriaId: validCatId,
+        mesInicial: '2026-01',
+        qtdMeses: 3,
+      })
+
+      expect(mockCategoriaModel.find).toHaveBeenCalledWith({
+        categoriaPai: 'MERCEARIA_SECA',
+      })
+      expect(mockPrefixoModel.find.mock.calls[0][0].categoria).toEqual({
+        $in: [new Types.ObjectId(validCatId), subcategoriaId],
+      })
     })
 
     it('não deve consultar nem devolver dados de outros usuários', async () => {

@@ -17,6 +17,17 @@ export class Categoria extends Document {
 
   @Prop()
   cor: string
+
+  @Prop()
+  emoji?: string
+
+  /** Posição no trajeto padrão do mercado. */
+  @Prop()
+  ordemPadrao?: number
+
+  /** Código da categoria-pai. Ausente nas categorias principais. */
+  @Prop({ index: true })
+  categoriaPai?: string
 }
 
 export const CategoriaSchema = SchemaFactory.createForClass(Categoria)

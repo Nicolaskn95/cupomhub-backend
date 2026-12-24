@@ -6,6 +6,7 @@ import {
   CATEGORIAS_CATALOGO,
   CODIGO_CATEGORIA_FALLBACK,
   REGRAS_CATEGORIAS,
+  REGRAS_SUBCATEGORIAS,
 } from './categorias.catalogo'
 
 export interface CategoriaItemInfo {
@@ -67,15 +68,45 @@ function normalizarParaRegras(texto: string): string {
   return expandirAbreviacoesFiscais(semSeparadores).toLowerCase()
 }
 
-/** Retorna o código da primeira regra que casar, ou null se nenhuma casar. */
+function primeiraRegra(
+  regras: Array<[string, RegExp]>,
+  textoNormalizado: string,
+): string | null {
+  return regras.find(([, regex]) => regex.test(textoNormalizado))?.[0] ?? null
+}
+
+/**
+ * Troca uma categoria-pai pela subcategoria que os textos indicam. Devolve o
+ * mesmo código quando ele não tem subcategorias ou quando nenhuma regra casa.
+ * Nunca muda de pai, então os totais financeiros não se alteram.
+ */
+export function refinarCategoria(
+  codigo: string,
+  textos: Array<string | null | undefined>,
+): string {
+  const regras = REGRAS_SUBCATEGORIAS[codigo]
+  if (!regras) return codigo
+
+  for (const texto of textosPreenchidos(textos)) {
+    const subcategoria = primeiraRegra(regras, normalizarParaRegras(texto))
+    if (subcategoria) return subcategoria
+  }
+  return codigo
+}
+
+/**
+ * Retorna o código mais específico que as regras indicam, ou null se nenhuma
+ * casar.
+ */
 export function classificarPorRegras(
   textos: Array<string | null | undefined>,
 ): string | null {
   for (const texto of textosPreenchidos(textos)) {
-    const normalizado = normalizarParaRegras(texto)
-    for (const [codigo, regex] of REGRAS_CATEGORIAS) {
-      if (regex.test(normalizado)) return codigo
-    }
+    const codigo = primeiraRegra(REGRAS_CATEGORIAS, normalizarParaRegras(texto))
+    if (codigo) return refinarCategoria(codigo, [texto, ...textos])
+
+    const mercearia = refinarCategoria(CODIGO_CATEGORIA_FALLBACK, [texto])
+    if (mercearia !== CODIGO_CATEGORIA_FALLBACK) return mercearia
   }
   return null
 }
@@ -119,9 +150,22 @@ function buscarPorPrefixo(
   return null
 }
 
+function refinarInfo(
+  info: CategoriaItemInfo,
+  textos: Array<string | null | undefined>,
+): CategoriaItemInfo {
+  const codigo = refinarCategoria(info.categoriaCodigo, textos)
+  const refinada =
+    codigo !== info.categoriaCodigo ? INFO_POR_CODIGO.get(codigo) : undefined
+  return { ...(refinada ?? info) }
+}
+
 /**
  * Decide a categoria de um produto. Prioridade: prefixo do usuário, categoria
  * já gravada no item, regras do catálogo e, por fim, o fallback.
+ *
+ * Prefixo ou categoria gravada que apontam para uma categoria-pai só restringem
+ * a escolha: o nome do produto ainda define a subcategoria dentro desse pai.
  *
  * `prefixosOrdenados` deve vir de `ordenarPrefixos`.
  */
@@ -131,16 +175,25 @@ export function resolverCategoria(
 ): CategoriaResolvida {
   const { nomeOriginal, termoFalado, nome, codigoSalvo } = produto
 
+  const textos = [termoFalado, nome, nomeOriginal]
+
   const porPrefixo = buscarPorPrefixo(
     textosPreenchidos([nomeOriginal, termoFalado, nome]),
     prefixosOrdenados,
   )
-  if (porPrefixo) return { categoria: porPrefixo, origem: 'PREFIXO' }
+  if (porPrefixo) {
+    return { categoria: refinarInfo(porPrefixo, textos), origem: 'PREFIXO' }
+  }
 
-  const salva = codigoSalvo ? INFO_POR_CODIGO.get(codigoSalvo) : undefined
-  if (salva) return { categoria: { ...salva }, origem: 'SALVA' }
+  // O fallback gravado pode ser só um "não reconhecido" de uma versão anterior
+  // das regras, então o produto passa pelas regras de novo.
+  const salva =
+    codigoSalvo && codigoSalvo !== CODIGO_CATEGORIA_FALLBACK
+      ? INFO_POR_CODIGO.get(codigoSalvo)
+      : undefined
+  if (salva) return { categoria: refinarInfo(salva, textos), origem: 'SALVA' }
 
-  const codigoRegra = classificarPorRegras([termoFalado, nome, nomeOriginal])
+  const codigoRegra = classificarPorRegras(textos)
   const porRegra = codigoRegra ? INFO_POR_CODIGO.get(codigoRegra) : undefined
   if (porRegra) return { categoria: { ...porRegra }, origem: 'REGRA' }
 

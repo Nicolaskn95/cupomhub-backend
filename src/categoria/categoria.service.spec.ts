@@ -165,6 +165,60 @@ describe('CategoriaService', () => {
     })
   })
 
+  describe('classificarProdutosComIa', () => {
+    const userId = '507f1f77bcf86cd799439011'
+    const categorias = [
+      { _id: 'id-laticinios', codigo: 'LATICINIOS_E_OVOS', nome: 'Laticínios' },
+      { _id: 'id-cremes', codigo: 'LEITE_CONDENSADO_E_CREMES', nome: 'Cremes' },
+      { _id: 'id-mercearia', codigo: 'MERCEARIA_SECA', nome: 'Mercearia' },
+    ]
+
+    const classificar = async (
+      classificacoes: Array<{ prefixo: string; codigoCategoria: string }>,
+    ) => {
+      mockCategoriaModel.find.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(categorias),
+      })
+      const consulta: any = { exec: jest.fn().mockResolvedValue([]) }
+      consulta.select = consulta.populate = consulta.sort = () => consulta
+      mockPrefixoModel.find.mockReturnValue(consulta)
+      mockPrefixoModel.insertMany = jest.fn()
+      mockQwenAiService.classificarProdutos = jest
+        .fn()
+        .mockResolvedValue(classificacoes)
+
+      await service.classificarProdutosComIa(userId, { produtos: ['QUALQUER'] })
+      return mockPrefixoModel.insertMany.mock.calls[0][0].map((p: any) => [
+        p.prefixo,
+        p.categoria,
+      ])
+    }
+
+    it('deve gravar a subcategoria quando o prefixo a identifica', async () => {
+      expect(
+        await classificar([
+          { prefixo: 'LEITE COND', codigoCategoria: 'LATICINIOS_E_OVOS' },
+        ]),
+      ).toEqual([['LEITE COND', 'id-cremes']])
+    })
+
+    it('deve manter a categoria-pai quando o prefixo é genérico', async () => {
+      expect(
+        await classificar([
+          { prefixo: 'CREME DE', codigoCategoria: 'LATICINIOS_E_OVOS' },
+        ]),
+      ).toEqual([['CREME DE', 'id-laticinios']])
+    })
+
+    it('deve usar a categoria-pai se a subcategoria ainda não existe no banco', async () => {
+      expect(
+        await classificar([
+          { prefixo: 'ARROZ TIO', codigoCategoria: 'MERCEARIA_SECA' },
+        ]),
+      ).toEqual([['ARROZ TIO', 'id-mercearia']])
+    })
+  })
+
   describe('removerPrefixo', () => {
     const userId = '507f1f77bcf86cd799439011'
     const prefixoId = '507f1f77bcf86cd799439013'
