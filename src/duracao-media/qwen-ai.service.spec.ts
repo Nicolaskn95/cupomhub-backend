@@ -108,4 +108,24 @@ describe('QwenAiService', () => {
       expect(result.duracaoMediaDias).toBeGreaterThan(0)
     })
   })
+
+  describe('classificarProdutos', () => {
+    it('deve usar as regras do catálogo quando não há QWEN_API_KEY', async () => {
+      configService.get.mockReturnValue(null)
+      const categorias = ['LIMPEZA', 'BEBIDAS', 'MERCEARIA_SECA'].map(
+        (codigo) => ({ id: codigo, codigo, nome: codigo }),
+      )
+
+      const resultado = await service.classificarProdutos(
+        ['LAVA ROUPAS TIXAN', 'REF SCHWEPPES CIT', 'XPTO'],
+        categorias,
+      )
+
+      expect(resultado.map((r) => r.codigoCategoria)).toEqual([
+        'LIMPEZA',
+        'BEBIDAS',
+        'MERCEARIA_SECA',
+      ])
+    })
+  })
 })

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Model, Types } from 'mongoose'
-import { ListaCompras } from './schemas/lista-compras.schema'
+import { ItemLista, ListaCompras } from './schemas/lista-compras.schema'
 import { ProdutoApelido } from './schemas/produto-apelido.schema'
 import { RascunhoListaCompras } from './schemas/rascunho-lista.schema'
 import { NotaFiscal } from '../nota-fiscal/schemas/nota-fiscal.schema'
@@ -22,13 +22,19 @@ import { AdicionarVozDto } from './dto/adicionar-voz.dto'
 import { AtualizarRascunhoDto } from './dto/atualizar-rascunho.dto'
 import { ProcessarRagDto } from './dto/processar-rag.dto'
 import {
-  CATALOGO_CATEGORIAS_SUPERMERCADO,
   CandidatoHistoricoMercado,
-  CategoriaItemInfo,
   ItemExtraidoPln,
   VozPlnRagService,
 } from './voz-pln-rag.service'
 import { removerAcentos } from '../produto-catalogo/utils/sanitizar-produto.util'
+import {
+  CategoriaItemInfo,
+  ordenarPrefixos,
+  PrefixoComCategoria,
+  resolverCategoria,
+} from '../categoria/categorizacao.util'
+
+type ItemComCategoria = Partial<ItemLista> & CategoriaItemInfo
 
 @Injectable()
 export class ListaComprasService {
@@ -58,55 +64,42 @@ export class ListaComprasService {
 
   private async carregarPrefixosOrdenadosUsuario(
     userId: string,
-  ): Promise<any[]> {
+  ): Promise<PrefixoComCategoria[]> {
     if (!this.prefixoModel) return []
     try {
       const prefixos = await this.prefixoModel
         .find(this.userFilter(userId))
         .populate('categoria')
-      return [...(prefixos || [])].sort(
-        (a, b) => (b.prefixo?.length || 0) - (a.prefixo?.length || 0),
-      )
+      return ordenarPrefixos(prefixos || [])
     } catch {
       return []
     }
   }
 
-  private resolverCategoriaItem(
-    nomeOriginal: string,
-    termoFalado: string | null | undefined,
-    prefixosOrdenados: any[] = [],
-  ): CategoriaItemInfo {
-    const nomesParaChecar = [nomeOriginal, termoFalado]
-      .filter((n): n is string => Boolean(n && n.trim()))
-      .map((n) => n.toUpperCase().trim())
+  /**
+   * Prepara a lista para a API: cada item sai com a categoria já resolvida, para
+   * o cliente não precisar classificar nada.
+   *
+   * Mantém a ordem de `itens`, porque marcar e remover usam o índice do item.
+   */
+  private async apresentarLista(userId: string, lista: ListaCompras) {
+    const prefixosOrdenados =
+      await this.carregarPrefixosOrdenadosUsuario(userId)
+    const dados: ListaCompras =
+      typeof lista.toObject === 'function' ? lista.toObject() : lista
 
-    for (const nomeUpper of nomesParaChecar) {
-      for (const p of prefixosOrdenados) {
-        const prefUpper = (p.prefixo || '').toUpperCase().trim()
-        if (prefUpper && nomeUpper.startsWith(prefUpper) && p.categoria) {
-          const cat = p.categoria as any
-          if (cat.codigo && cat.nome) {
-            const padrao = CATALOGO_CATEGORIAS_SUPERMERCADO[cat.codigo]
-            return {
-              categoriaCodigo: cat.codigo,
-              categoriaNome: cat.nome,
-              categoriaCor: cat.cor || padrao?.categoriaCor || '#6d28d9',
-              categoriaIcone: cat.icone || padrao?.categoriaIcone || 'Package',
-            }
-          }
-        }
-      }
+    return {
+      ...dados,
+      itens: (dados.itens || []).map(
+        (item): ItemComCategoria => ({
+          ...item,
+          ...resolverCategoria(
+            { ...item, codigoSalvo: item?.categoriaCodigo },
+            prefixosOrdenados,
+          ).categoria,
+        }),
+      ),
     }
-
-    if (this.vozPlnRagService) {
-      return this.vozPlnRagService.classificarCategoriaItem(
-        termoFalado,
-        nomeOriginal,
-      )
-    }
-
-    return CATALOGO_CATEGORIAS_SUPERMERCADO.MERCEARIA_SECA
   }
 
   async listarMercadosComHistorico(userId: string) {
@@ -355,11 +348,10 @@ export class ListaComprasService {
         0
 
       const apelido = apelidoMap.get(chave) || null
-      const catInfo = this.resolverCategoriaItem(
-        prod.nome,
-        apelido,
+      const catInfo = resolverCategoria(
+        { nomeOriginal: prod.nome, termoFalado: apelido },
         prefixosOrdenados,
-      )
+      ).categoria
 
       return {
         nomeOriginal: prod.nome,
@@ -468,7 +460,7 @@ export class ListaComprasService {
     // Limpa o rascunho após gerar a lista processada no mercado
     await this.rascunhoListaModel.deleteOne(this.userFilter(userId))
 
-    return listaDocs
+    return this.apresentarLista(userId, listaDocs)
   }
 
   // ==================== GERAÇÃO POR RECORRÊNCIA (EXISTENTE) ====================
@@ -546,11 +538,13 @@ export class ListaComprasService {
 
       const nomeExibicao = apelidoMap.get(nomeChave) || maisRecente.nome
       const valorEstimado = Number((mediaQuantidade * valorUnitarioRecente).toFixed(2))
-      const catInfo = this.resolverCategoriaItem(
-        maisRecente.nome,
-        apelidoMap.get(nomeChave) || null,
+      const catInfo = resolverCategoria(
+        {
+          nomeOriginal: maisRecente.nome,
+          termoFalado: apelidoMap.get(nomeChave),
+        },
         prefixosOrdenados,
-      )
+      ).categoria
 
       itensFiltrados.push({
         nome: nomeExibicao,
@@ -626,37 +620,14 @@ export class ListaComprasService {
       { upsert: true, new: true },
     )
 
-    return listaDocs
+    return this.apresentarLista(userId, listaDocs)
   }
 
   async obterLista(userId: string) {
     const lista = await this.listaComprasModel.findOne(this.userFilter(userId))
     if (!lista) throw new NotFoundException('Lista não encontrada')
 
-    // Enriquecer itens existentes caso não possuam categoria salva (compatibilidade retroativa)
-    if (
-      Array.isArray(lista.itens) &&
-      lista.itens.some((i) => !i.categoriaCodigo || !i.categoriaNome)
-    ) {
-      const prefixosOrdenados = await this.carregarPrefixosOrdenadosUsuario(
-        userId,
-      )
-      lista.itens.forEach((item) => {
-        if (!item.categoriaCodigo || !item.categoriaNome) {
-          const catInfo = this.resolverCategoriaItem(
-            item.nomeOriginal || item.nome,
-            item.termoFalado || item.nome,
-            prefixosOrdenados,
-          )
-          item.categoriaCodigo = catInfo.categoriaCodigo
-          item.categoriaNome = catInfo.categoriaNome
-          item.categoriaCor = catInfo.categoriaCor
-          item.categoriaIcone = catInfo.categoriaIcone
-        }
-      })
-    }
-
-    return lista
+    return this.apresentarLista(userId, lista)
   }
 
   async marcarItem(userId: string, index: number, dto: MarcarItemDto) {
@@ -667,7 +638,7 @@ export class ListaComprasService {
       { new: true },
     )
     if (!lista) throw new NotFoundException('Lista não encontrada')
-    return lista
+    return this.apresentarLista(userId, lista)
   }
 
   async salvarItensEmLote(userId: string, dto: SalvarItensLoteDto) {
@@ -685,7 +656,7 @@ export class ListaComprasService {
       { new: true },
     )
     if (!lista) throw new NotFoundException('Lista não encontrada')
-    return lista
+    return this.apresentarLista(userId, lista)
   }
 
   async removerItem(userId: string, index: number) {
@@ -709,7 +680,7 @@ export class ListaComprasService {
     lista.estimativaTotal = estimativaTotal
     await lista.save()
 
-    return lista
+    return this.apresentarLista(userId, lista)
   }
 
   async adicionarItem(userId: string, dto: AdicionarItemDto) {
@@ -717,11 +688,10 @@ export class ListaComprasService {
     const prefixosOrdenados = await this.carregarPrefixosOrdenadosUsuario(
       userId,
     )
-    const catInfo = this.resolverCategoriaItem(
-      dto.nome,
-      dto.nome,
+    const catInfo = resolverCategoria(
+      { nomeOriginal: dto.nome },
       prefixosOrdenados,
-    )
+    ).categoria
 
     const newItem = {
       nome: dto.nome,
@@ -752,7 +722,7 @@ export class ListaComprasService {
       { new: true },
     )
     if (!lista) throw new NotFoundException('Lista não encontrada')
-    return lista
+    return this.apresentarLista(userId, lista)
   }
 
   /**
@@ -814,7 +784,8 @@ export class ListaComprasService {
       { new: true },
     )
 
-    return listaAtualizada
+    if (!listaAtualizada) throw new NotFoundException('Lista não encontrada')
+    return this.apresentarLista(userId, listaAtualizada)
   }
 
   async excluirLista(userId: string) {

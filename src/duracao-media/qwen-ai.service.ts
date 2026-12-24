@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
+import { CODIGO_CATEGORIA_FALLBACK } from '../categoria/categorias.catalogo'
+import { classificarPorRegras } from '../categoria/categorizacao.util'
 
 export interface DadosItemConsumo {
   nome: string
@@ -390,80 +392,12 @@ Instruções:
 
       if (prefixo.length < 2) prefixo = 'PROD'
 
-      let codigoCategoria = 'MERCEARIA_SECA'
-
-      if (
-        /FILTRO|FIL PAP|PRATO|COPO|TALHER|GUARDANAPO|POTE|VASSOURA|RODO|LAMPADA|PILHA|VELA/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'UTILIDADES_DOMESTICAS'
-      } else if (
-        /SABAO|DETERGENTE|AMACIANTE|DESINFETANTE|AGUA SANIT|ALVEJANTE|ALCOOL|SAPOLIO|LAVAND|LIMPADOR|INSETICIDA|ESPONJA|MULTIUSO|SCOTCH BRITE/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'LIMPEZA'
-      } else if (
-        /PAO|BOLO|TORRADA|SONHO|BISNAGUITA|CROISSANT|BAGUETE|PAOZINHO|PANETONE|BISCOITO|BISC|BOLACHA|ROSQUINHA/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'PADARIA_E_CONFEITARIA'
-      } else if (
-        /GELATINA|PO GEL|ARROZ|FEIJAO|MACARRAO|FARINHA|ACUCAR|CAFE|SAL|MOLHO|EXTRATO|SARDINHA|ATUM|MAIONESE|CEREAL|SUCRILHOS/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'MERCEARIA_SECA'
-      } else if (
-        /CARNE|BEEF|ALCATRA|CONTRA|PICANHA|FRANGO|COXA|SOBRECOXA|CORACAO|PEIXE|TINHA|BACON|LINGUICA|COSTELA|BIFE|PESCADA|TILAPIA|BOVIN|SUIN|PALETA/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'ACOUGUE_E_PEIXARIA'
-      } else if (
-        /REFRIGERANTE|COCA|GUARANA|SUCO|CERVEJA|CHOPP|VINHO|VODKA|WHISKY|ENERG|NECTAR|BEBIDA|AGUA\b/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'BEBIDAS'
-      } else if (
-        /BANANA|MACA|LARANJA|LIMAO|MANGA|UVA|MELANCIA|MAMAO|ABACAXI|MORANGO|PERA|MARACUJA|KIWI|AVOCADO|ABACATE/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'HORTIFRUTI_FRUTAS'
-      } else if (
-        /ALFACE|TOMATE|BATATA|CEBOLA|CEBOLINHA|ALHO|CENOURA|CHUCHU|ABOBORA|BROCOLIS|COUVE|ESPINAFRE|REPOLHO|PEPINO|BETERRABA|PIMENTAO|HORTELA/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'HORTIFRUTI_VERDURAS_E_LEGUMES'
-      } else if (
-        /LEITE|QUEIJO|REQUEIJAO|MANTEIGA|MARGARINA|IOGURTE|YOGURT|NATAS|REQUEIJ|CREME DE LEITE|MOZZARELLA|MUSSARELA|OVO|OVOS/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'LATICINIOS_E_OVOS'
-      } else if (
-        /SORVETE|PIZZA|HAMBURGUER|NUGGETS|LASANHA|CONGELAD/i.test(prodUpper)
-      ) {
-        codigoCategoria = 'CONGELADOS'
-      } else if (
-        /SHAMPOO|CONDICIONADOR|SABONETE|PASTA DE DENTE|CREME DENTAL|DESODORANTE|PAPEL HIGIENICO|ABSORVENTE|FRALDA|GILETTE|COTONETE/i.test(
-          prodUpper,
-        )
-      ) {
-        codigoCategoria = 'HIGIENE_E_BELEZA'
-      } else if (
-        /PET|RACAO|RAÇAO|GATO|CACHORRO|WHISKAS|PEDIGREE|SACHE/i.test(prodUpper)
-      ) {
-        codigoCategoria = 'PET_SHOP'
-      }
+      let codigoCategoria =
+        classificarPorRegras([prod]) ?? CODIGO_CATEGORIA_FALLBACK
 
       if (!codigosExistentes.has(codigoCategoria)) {
-        codigoCategoria = Array.from(codigosExistentes)[0] || 'MERCEARIA_SECA'
+        codigoCategoria = 
+          Array.from(codigosExistentes)[0] || CODIGO_CATEGORIA_FALLBACK
       }
 
       return {

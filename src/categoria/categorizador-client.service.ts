@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
+import { CODIGO_CATEGORIA_FALLBACK } from './categorias.catalogo'
 
 export interface ClassificacaoMicrosservico {
   produto: string
@@ -131,7 +132,7 @@ export class CategorizadorClientService {
         const codigo = resultado.categoria.toUpperCase().trim()
         const codigoFinal = codigosValidos.has(codigo)
           ? codigo
-          : 'MERCEARIA_SECA'
+          : CODIGO_CATEGORIA_FALLBACK
 
         return {
           produto: prod,
