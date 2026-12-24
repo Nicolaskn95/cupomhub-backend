@@ -7,6 +7,7 @@ import { ListaCompras } from './schemas/lista-compras.schema'
 import { ProdutoApelido } from './schemas/produto-apelido.schema'
 import { NotaFiscal } from '../nota-fiscal/schemas/nota-fiscal.schema'
 import { Produto } from '../nota-fiscal/schemas/produto.schema'
+import { Prefixo } from '../categoria/schemas/prefixo-categoria.schema'
 import { EstabelecimentoUsuario } from '../nota-fiscal/schemas/estabelecimento-usuario.schema'
 
 describe('ListaComprasService', () => {
@@ -16,6 +17,7 @@ describe('ListaComprasService', () => {
   let mockNotaFiscalModel: any
   let mockProdutoModel: any
   let mockEstabelecimentoUsuarioModel: any
+  let mockPrefixoModel: any
 
   const validUserId = new Types.ObjectId().toString()
   const validApelidoId = new Types.ObjectId().toString()
@@ -48,6 +50,12 @@ describe('ListaComprasService', () => {
       find: jest.fn(),
     }
 
+    mockPrefixoModel = {
+      find: jest.fn().mockReturnValue({
+        populate: jest.fn().mockResolvedValue([]),
+      }),
+    }
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ListaComprasService,
@@ -70,6 +78,10 @@ describe('ListaComprasService', () => {
         {
           provide: getModelToken(EstabelecimentoUsuario.name),
           useValue: mockEstabelecimentoUsuarioModel,
+        },
+        {
+          provide: getModelToken(Prefixo.name),
+          useValue: mockPrefixoModel,
         },
       ],
     }).compile()
@@ -94,6 +106,57 @@ describe('ListaComprasService', () => {
       mockListaComprasModel.findOne.mockResolvedValue(null)
 
       await expect(service.obterLista(validUserId)).rejects.toThrow(NotFoundException)
+    })
+
+    it('deve devolver a categoria pronta e manter a ordem dos itens', async () => {
+      // Marcar e remover usam o índice: a ordem gravada não pode mudar.
+      mockListaComprasModel.findOne.mockResolvedValue({
+        _id: 'list-1',
+        itens: [
+          { nome: 'Detergente', nomeOriginal: 'DETERGENTE YPE' },
+          {
+            nome: 'Banana',
+            nomeOriginal: 'BANANA NANICA',
+            categoriaCodigo: 'HORTIFRUTI_FRUTAS',
+          },
+        ],
+      })
+
+      const result = await service.obterLista(validUserId)
+
+      expect(result.itens.map((i) => i.nome)).toEqual(['Detergente', 'Banana'])
+      expect(result.itens[0]).toMatchObject({
+        categoriaCodigo: 'LIMPEZA',
+        categoriaEmoji: '🧼',
+        categoriaOrdem: 9,
+      })
+      expect(result.itens[1]).toMatchObject({
+        categoriaCodigo: 'HORTIFRUTI_FRUTAS',
+        categoriaOrdem: 1,
+      })
+    })
+
+    it('deve aplicar o prefixo do usuário mesmo em item já categorizado', async () => {
+      mockPrefixoModel.find.mockReturnValue({
+        populate: jest.fn().mockResolvedValue([
+          {
+            prefixo: 'BANANA PASSA',
+            categoria: { codigo: 'MERCEARIA_SECA', nome: 'Mercearia Seca' },
+          },
+        ]),
+      })
+      mockListaComprasModel.findOne.mockResolvedValue({
+        itens: [
+          {
+            nome: 'Banana passa',
+            nomeOriginal: 'BANANA PASSA 200G',
+            categoriaCodigo: 'HORTIFRUTI_FRUTAS',
+          },
+        ],
+      })
+
+      const result = await service.obterLista(validUserId)
+      expect(result.itens[0].categoriaCodigo).toBe('MERCEARIA_SECA')
     })
   })
 
@@ -126,7 +189,7 @@ describe('ListaComprasService', () => {
       mockListaComprasModel.findOneAndUpdate.mockResolvedValue(mockList)
 
       const result = await service.marcarItem(validUserId, 0, { comprado: true })
-      expect(result).toEqual(mockList)
+      expect(result).toMatchObject(mockList)
     })
   })
 
@@ -152,7 +215,8 @@ describe('ListaComprasService', () => {
       const result = await service.removerItem(validUserId, 0)
       expect(mockList.estimativaTotal).toBe(10)
       expect(mockList.save).toHaveBeenCalled()
-      expect(result).toBe(mockList)
+      expect(result.itens).toHaveLength(1)
+      expect(result.itens[0].nome).toBe('Feijão')
     })
   })
 
