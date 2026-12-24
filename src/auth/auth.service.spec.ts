@@ -291,4 +291,125 @@ describe('AuthService', () => {
       expect(result).toEqual({ ok: true })
     })
   })
+
+  describe('login com Google', () => {
+    const CLIENT_ID =
+      '743020408271-ge3g4tooe22eb2m83vsek8iuvfedjhrj.apps.googleusercontent.com'
+    const perfil = {
+      sub: 'google-ana',
+      email: 'Ana@Example.com',
+      email_verified: true as unknown,
+      name: 'Ana',
+      picture: 'https://example.com/ana.png',
+    }
+    let getTokenInfo: jest.SpyInstance
+    let verifyIdToken: jest.SpyInstance
+    let fetchMock: jest.SpyInstance
+
+    const responderPerfil = (dados: object, ok = true) =>
+      fetchMock.mockResolvedValue({ ok, json: async () => dados })
+
+    beforeEach(() => {
+      const cliente = (service as any).googleOAuthClient
+      ;(service as any).googleClientId = CLIENT_ID
+      jest.spyOn((service as any).logger, 'warn').mockImplementation()
+      getTokenInfo = jest
+        .spyOn(cliente, 'getTokenInfo')
+        .mockResolvedValue({ aud: CLIENT_ID, sub: perfil.sub })
+      verifyIdToken = jest
+        .spyOn(cliente, 'verifyIdToken')
+        .mockResolvedValue({ getPayload: () => perfil })
+      fetchMock = jest.spyOn(global, 'fetch')
+      responderPerfil(perfil)
+      mockJwtService.signAsync.mockResolvedValue('jwt')
+      mockUserModel.findOne.mockResolvedValue({
+        _id: { toString: () => 'user-id' },
+        username: 'ana',
+        email: 'ana@example.com',
+        googleId: perfil.sub,
+        avatarUrl: perfil.picture,
+        save: jest.fn(),
+      })
+    })
+
+    afterEach(() => jest.restoreAllMocks())
+
+    const recusado = async (idToken: string) => {
+      await expect(service.googleLogin({ idToken })).rejects.toThrow(
+        UnauthorizedException,
+      )
+      expect(mockUserModel.findOne).not.toHaveBeenCalled()
+      expect(mockUserModel.create).not.toHaveBeenCalled()
+      expect(mockJwtService.signAsync).not.toHaveBeenCalled()
+    }
+
+    it('aceita token de acesso emitido para o CupomHub', async () => {
+      const result = await service.googleLogin({ idToken: 'ya29.valido' })
+
+      expect(getTokenInfo).toHaveBeenCalledWith('ya29.valido')
+      expect(result.accessToken).toBe('jwt')
+      expect(result.user.email).toBe('ana@example.com')
+    })
+
+    it('recusa token de acesso emitido para outro aplicativo', async () => {
+      getTokenInfo.mockResolvedValue({
+        aud: 'outro-app.apps.googleusercontent.com',
+        sub: perfil.sub,
+      })
+
+      await recusado('ya29.de-outro-app')
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('não registra o token no log ao recusar', async () => {
+      getTokenInfo.mockResolvedValue({ aud: 'outro-app' })
+
+      await recusado('ya29.segredo')
+      const log = JSON.stringify((service as any).logger.warn.mock.calls)
+      expect(log).toContain('outro-app')
+      expect(log).not.toContain('segredo')
+    })
+
+    it('recusa token de acesso que o Google não reconhece', async () => {
+      getTokenInfo.mockRejectedValue(new Error('invalid_token'))
+      await recusado('ya29.invalido')
+    })
+
+    it('recusa quando o token e o perfil são de pessoas diferentes', async () => {
+      responderPerfil({ ...perfil, sub: 'google-beto' })
+      await recusado('ya29.valido')
+    })
+
+    it.each([false, 'false', undefined])(
+      'recusa e-mail não verificado (%p) nos dois tipos de token',
+      async (email_verified) => {
+        responderPerfil({ ...perfil, email_verified })
+        await recusado('ya29.valido')
+
+        verifyIdToken.mockResolvedValue({
+          getPayload: () => ({ ...perfil, email_verified }),
+        })
+        await recusado('id-token')
+      },
+    )
+
+    it('aceita ID token e exige que seja do CupomHub', async () => {
+      const result = await service.googleLogin({ idToken: 'id-token' })
+
+      expect(verifyIdToken).toHaveBeenCalledWith({
+        idToken: 'id-token',
+        audience: CLIENT_ID,
+      })
+      expect(result.accessToken).toBe('jwt')
+    })
+
+    it('não vincula conta com token emitido para outro aplicativo', async () => {
+      getTokenInfo.mockResolvedValue({ aud: 'outro-app' })
+
+      await expect(
+        service.linkGoogleAccount('user-id', 'ya29.de-outro-app'),
+      ).rejects.toThrow(UnauthorizedException)
+      expect(mockUserModel.findById).not.toHaveBeenCalled()
+    })
+  })
 })
