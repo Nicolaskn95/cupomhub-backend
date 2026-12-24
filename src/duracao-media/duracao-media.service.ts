@@ -49,49 +49,11 @@ export class DuracaoMediaService {
     const prefixStrings = prefixos.map((p) => p.prefixo)
 
     if (prefixStrings.length === 0) {
-      const allUserPrefixos = await this.prefixoModel
-        .find({ $or: [{ userId: this.toUserId(userId) }, { userId }] })
-        .exec()
-
-      const allPrefixos = await this.prefixoModel.find({}).limit(10).exec()
-
-      const allUserNotas = await this.notaFiscalModel
-        .find({ $or: [{ userId: this.toUserId(userId) }, { userId }] })
-        .exec()
-
-      const allNotas = await this.notaFiscalModel.find({}).limit(5).exec()
-
       return {
         notasFiscais: [],
         categoria,
         periodoInicio: startDate,
         periodoFim: endDate,
-        debug: {
-          userId,
-          categoriaIdQuery: dto.categoriaId,
-          prefixosEncontrados: prefixStrings,
-          totalPrefixosQuery: prefixos.length,
-          totalNotasQuery: 0,
-          prefixosRaw: prefixos,
-          allUserPrefixos,
-          allPrefixosSample: allPrefixos,
-          allUserNotasCount: allUserNotas.length,
-          allUserNotasSample: allUserNotas.slice(0, 5).map((n) => ({
-            _id: n._id,
-            userId: n.userId,
-            dataEmissao: n.dataEmissao,
-            dataEmissaoType: typeof n.dataEmissao,
-            isDateInstance: n.dataEmissao instanceof Date,
-          })),
-          allNotasSample: allNotas.map((n) => ({
-            _id: n._id,
-            userId: n.userId,
-            dataEmissao: n.dataEmissao,
-            dataEmissaoType: typeof n.dataEmissao,
-            isDateInstance: n.dataEmissao instanceof Date,
-          })),
-          notasMapeadas: [],
-        },
       }
     }
 
@@ -160,26 +122,6 @@ export class DuracaoMediaService {
       categoria,
       periodoInicio: startDate,
       periodoFim: endDate,
-      debug: {
-        userId,
-        prefixosEncontrados: prefixStrings,
-        totalPrefixosQuery: prefixos.length,
-        totalNotasQuery: notas.length,
-        prefixosRaw: prefixos,
-        notasMapeadas: notas.map((n: any) => ({
-          _id: n._id,
-          userId: n.userId,
-          dataEmissao: n.dataEmissao,
-          produtosCount: n.produtos ? n.produtos.length : 0,
-          produtos: n.produtos
-            ? n.produtos.map((p: any) => ({
-                _id: p._id,
-                nome: p.nome,
-                hasNome: !!p.nome,
-              }))
-            : [],
-        })),
-      },
     }
   }
 
