@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "main": "dist/main.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": "24.x"
   },
   "scripts": {
     "build": "nest build",
@@ -97,6 +97,12 @@
     "testEnvironment": "node",
     "moduleNameMapper": {
       "^sharp$": "<rootDir>/__mocks__/sharp.ts"
+    }
+  },
+  "overrides": {
+    "glob": "^15.0.10",
+    "test-exclude": {
+      "minimatch": "^11.0.22"
     }
   }
 }

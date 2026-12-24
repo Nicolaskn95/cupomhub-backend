@@ -112,6 +112,35 @@ describe('DuracaoMediaService', () => {
       expect(result.notasFiscais).toEqual([])
       expect(result.categoria.nome).toBe('Alimentação')
     })
+
+    it('não deve consultar nem devolver dados de outros usuários', async () => {
+      mockCategoriaModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: validCatId, nome: 'Alimentação' }),
+      })
+
+      const result = await service.filtrar(validUserId, {
+        categoriaId: validCatId,
+        mesInicial: '2026-01',
+        qtdMeses: 3,
+      })
+
+      expect(Object.keys(result).sort()).toEqual([
+        'categoria',
+        'notasFiscais',
+        'periodoFim',
+        'periodoInicio',
+      ])
+      const filtros = [
+        ...mockPrefixoModel.find.mock.calls,
+        ...mockNotaFiscalModel.find.mock.calls,
+      ].map(([filtro]) => filtro)
+      for (const filtro of filtros) {
+        expect(filtro.$or).toEqual([
+          { userId: new Types.ObjectId(validUserId) },
+          { userId: validUserId },
+        ])
+      }
+    })
   })
 
   describe('calcular', () => {
