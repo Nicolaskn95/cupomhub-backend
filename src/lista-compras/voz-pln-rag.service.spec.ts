@@ -125,26 +125,26 @@ describe('VozPlnRagService', () => {
     expect(resultado[1].categoriaCodigo).toBe('ACOUGUE_E_PEIXARIA')
     expect(resultado[1].categoriaNome).toBe('Açougue e Peixaria')
 
-    // 3. Azeite -> AZEITE OLIVA ANDORINHA VD 500ML (Outro Mercado) - Categoria Mercearia Seca
+    // 3. Azeite -> AZEITE OLIVA ANDORINHA VD 500ML (Outro Mercado) - Categoria Óleos, Azeites e Vinagres
     expect(resultado[2].termoFalado).toBe('Azeite')
     expect(resultado[2].nomeMercado).toBe('AZEITE OLIVA ANDORINHA VD 500ML')
     expect(resultado[2].origemMatch).toBe('OUTRO_MERCADO')
     expect(resultado[2].estabelecimentoOrigem).toBe('Tauste Supermercados')
-    expect(resultado[2].categoriaCodigo).toBe('MERCEARIA_SECA')
-    expect(resultado[2].categoriaNome).toBe('Mercearia Seca')
+    expect(resultado[2].categoriaCodigo).toBe('OLEOS_AZEITES_E_VINAGRES')
+    expect(resultado[2].categoriaNome).toBe('Óleos, Azeites e Vinagres')
 
-    // 4. Macarrão penne -> MAC BARILLA OVOS PEN 500G (Mercado Selecionado) - Categoria Mercearia Seca
+    // 4. Macarrão penne -> MAC BARILLA OVOS PEN 500G (Mercado Selecionado) - Categoria Massas
     expect(resultado[3].termoFalado).toBe('Macarrao penne')
     expect(resultado[3].nomeMercado).toBe('MAC BARILLA OVOS PEN 500G')
     expect(resultado[3].origemMatch).toBe('MERCADO_SELECIONADO')
-    expect(resultado[3].categoriaCodigo).toBe('MERCEARIA_SECA')
-    expect(resultado[3].categoriaNome).toBe('Mercearia Seca')
+    expect(resultado[3].categoriaCodigo).toBe('MASSAS')
+    expect(resultado[3].categoriaNome).toBe('Massas')
 
-    // 5. Sal -> Sem histórico - Categoria Mercearia Seca
+    // 5. Sal -> Sem histórico - Categoria Temperos e Especiarias
     expect(resultado[4].termoFalado).toBe('Sal')
     expect(resultado[4].nomeMercado).toBeNull()
     expect(resultado[4].origemMatch).toBe('SEM_HISTORICO')
-    expect(resultado[4].categoriaCodigo).toBe('MERCEARIA_SECA')
-    expect(resultado[4].categoriaNome).toBe('Mercearia Seca')
+    expect(resultado[4].categoriaCodigo).toBe('TEMPEROS_E_ESPECIARIAS')
+    expect(resultado[4].categoriaNome).toBe('Temperos e Especiarias')
   })
 })

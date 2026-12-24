@@ -16,6 +16,7 @@ import { NotaFiscal } from '../nota-fiscal/schemas/nota-fiscal.schema'
 import { ClassificarProdutosIaDto } from './dto/classificar-produtos-ia.dto'
 import { QwenAiService } from '../duracao-media/qwen-ai.service'
 import { CategorizadorClientService } from './categorizador-client.service'
+import { refinarCategoria } from './categorizacao.util'
 
 export interface ImportarPrefixosResultado {
   criados: number
@@ -346,7 +347,12 @@ export class CategoriaService implements OnModuleInit {
     for (const c of classificacoes) {
       const prefixoUpper = c.prefixo.toUpperCase().trim()
       const codigoCat = c.codigoCategoria.toUpperCase().trim()
-      const categoriaId = codigoMap.get(codigoCat)
+      // Refina pelo prefixo, e não pelo nome completo, porque ele vale para
+      // todos os produtos que começam igual. Se for genérico ("CREME DE"),
+      // fica na categoria-pai e cada produto é refinado na exibição.
+      const categoriaId =
+        codigoMap.get(refinarCategoria(codigoCat, [prefixoUpper])) ??
+        codigoMap.get(codigoCat)
 
       if (!categoriaId || prefixoUpper.length < 2) continue
 

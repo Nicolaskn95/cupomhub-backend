@@ -39,10 +39,21 @@ export class DuracaoMediaService {
       throw new NotFoundException('Categoria não encontrada')
     }
 
+    // Filtrar por uma categoria-pai inclui as subcategorias dela.
+    const subcategorias = await this.categoriaModel
+      .find({ categoriaPai: categoria.codigo })
+      .select('_id')
+      .exec()
+
     const prefixos = await this.prefixoModel
       .find({
         $or: [{ userId: this.toUserId(userId) }, { userId }],
-        categoria: new Types.ObjectId(dto.categoriaId),
+        categoria: {
+          $in: [
+            new Types.ObjectId(dto.categoriaId),
+            ...subcategorias.map((c) => c._id),
+          ],
+        },
       })
       .exec()
 
