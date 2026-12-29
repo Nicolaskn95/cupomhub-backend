@@ -1,4 +1,7 @@
+import * as http from 'http'
 import * as https from 'https'
+import { HttpProxyAgent } from 'http-proxy-agent'
+import { HttpsProxyAgent } from 'https-proxy-agent'
 import {
   Injectable,
   BadRequestException,
@@ -59,7 +62,19 @@ export class NotaFiscalService {
     private readonly produtoCatalogoService?: ProdutoCatalogoService,
     @Optional()
     private readonly categoriaService?: CategoriaService,
-  ) {}
+  ) {
+    const proxyUrl = this.configService.get<string>('SEFAZ_PROXY_URL')?.trim()
+    if (proxyUrl) {
+      // Só o host: a URL pode trazer usuário e senha do proxy.
+      let host = 'URL inválida'
+      try {
+        host = new URL(proxyUrl).host
+      } catch {
+        // mantém 'URL inválida': a requisição falhará com a mensagem do agente
+      }
+      this.logger.log(`Consultas à SEFAZ via proxy (${host})`)
+    }
+  }
 
   /**
    * Enfileira a URL da nota fiscal no BullMQ com controle de taxa e aguarda o resultado do Worker.
@@ -223,14 +238,38 @@ export class NotaFiscalService {
     return hostname.toLowerCase().endsWith('.gov.br')
   }
 
+  /**
+   * Agentes HTTP da consulta à SEFAZ. Com SEFAZ_PROXY_URL, as requisições saem
+   * por esse proxy (ex.: um servidor no Brasil, já que a SEFAZ-SP derruba
+   * conexões vindas de datacenters no exterior). O TLS continua fim a fim com a
+   * SEFAZ: o proxy só abre o túnel (CONNECT).
+   */
+  private criarAgentesSefaz(): {
+    httpAgent?: http.Agent
+    httpsAgent: https.Agent
+    proxy?: false
+  } {
+    const tls: https.AgentOptions = {
+      rejectUnauthorized: false,
+      keepAlive: true,
+      ciphers: 'DEFAULT:@SECLEVEL=1',
+    }
+
+    const proxyUrl = this.configService.get<string>('SEFAZ_PROXY_URL')?.trim()
+    if (!proxyUrl) {
+      return { httpsAgent: new https.Agent(tls) }
+    }
+
+    return {
+      httpAgent: new HttpProxyAgent(proxyUrl, { keepAlive: true }),
+      httpsAgent: new HttpsProxyAgent(proxyUrl, tls),
+      // O proxy já está nos agentes: impede o axios de aplicar HTTP(S)_PROXY por cima.
+      proxy: false,
+    }
+  }
+
   private async buscarPagina(url: string): Promise<string> {
     try {
-      const httpsAgent = new https.Agent({
-        rejectUnauthorized: false,
-        keepAlive: true,
-        ciphers: 'DEFAULT:@SECLEVEL=1',
-      })
-
       const response = await axios.get(url, {
         headers: {
           'User-Agent':
@@ -250,7 +289,7 @@ export class NotaFiscalService {
           'sec-ch-ua-mobile': '?0',
           'sec-ch-ua-platform': '"Windows"',
         },
-        httpsAgent,
+        ...this.criarAgentesSefaz(),
         timeout: 25000,
         maxRedirects: 5,
         maxContentLength: 5 * 1024 * 1024,
