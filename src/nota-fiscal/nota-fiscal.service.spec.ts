@@ -169,6 +169,60 @@ describe('NotaFiscalService', () => {
         (service as any).buscarPagina(`${base}/grande`),
       ).rejects.toThrow('maxContentLength')
     })
+
+    describe('com SEFAZ_PROXY_URL', () => {
+      let proxy: Server
+      let pedidos: string[]
+      const auth = `Basic ${Buffer.from('usuario:senha').toString('base64')}`
+
+      beforeEach(async () => {
+        pedidos = []
+        proxy = createServer((req, res) => {
+          // Via proxy, a requisição http traz a URL absoluta do destino.
+          pedidos.push(
+            `${req.method} ${req.url} ${req.headers['proxy-authorization']}`,
+          )
+          res.end('via proxy')
+        })
+        proxy.on('connect', (req, socket) => {
+          pedidos.push(
+            `CONNECT ${req.url} ${req.headers['proxy-authorization']}`,
+          )
+          socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+        })
+        await new Promise<void>((ok) => proxy.listen(0, '127.0.0.1', ok))
+        const porta = (proxy.address() as AddressInfo).port
+        mockConfigService.get.mockImplementation((chave: string) =>
+          chave === 'SEFAZ_PROXY_URL'
+            ? `http://usuario:senha@127.0.0.1:${porta}`
+            : undefined,
+        )
+      })
+
+      afterEach(() => {
+        proxy.closeAllConnections()
+        proxy.close()
+      })
+
+      it('envia a requisição http pelo proxy, com a senha dele', async () => {
+        const url = 'http://nfce.fazenda.sp.gov.br/qrcode?p=1'
+        await expect((service as any).buscarPagina(url)).resolves.toBe(
+          'via proxy',
+        )
+        expect(pedidos).toEqual([`GET ${url} ${auth}`])
+      })
+
+      it('abre um túnel CONNECT no proxy para https', async () => {
+        await expect(
+          (service as any).buscarPagina(
+            'https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=1',
+          ),
+        ).rejects.toThrow('403')
+        expect(pedidos).toEqual([
+          `CONNECT www.nfce.fazenda.sp.gov.br:443 ${auth}`,
+        ])
+      })
+    })
   })
 
   describe('listarNotasPorUsuario', () => {
